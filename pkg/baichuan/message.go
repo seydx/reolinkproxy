@@ -51,8 +51,8 @@ func (c *Client) readMessage() (*Message, error) {
 		return nil, err
 	}
 
-	if binary.LittleEndian.Uint32(headerBuf[0:4]) != magicHeader {
-		return nil, fmt.Errorf("unexpected baichuan magic %#x", binary.LittleEndian.Uint32(headerBuf[0:4]))
+	if magic := binary.LittleEndian.Uint32(headerBuf[0:4]); magic != magicHeader && magic != magicHeaderRev {
+		return nil, fmt.Errorf("unexpected baichuan magic %#x", magic)
 	}
 
 	header := Header{

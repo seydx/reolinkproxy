@@ -14,6 +14,8 @@ const (
 	DefaultTimeout = 10 * time.Second
 
 	magicHeader = 0x0ABCDEF0
+	// some cameras send snapshot chunks with the digits reversed (Argus PT)
+	magicHeaderRev = 0x0FEDCBA0
 
 	classLegacy           = 0x6514
 	classModern           = 0x6614

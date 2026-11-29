@@ -82,7 +82,8 @@ func (c *Client) Snap(ctx context.Context, channel uint8) ([]byte, error) {
 			}
 			return nil, context.Canceled
 		case msg := <-sub.ch:
-			if msg == nil || !msg.Binary || len(msg.Payload) == 0 {
+			// the closing 201 chunk can come without data
+			if msg == nil || !msg.Binary {
 				continue
 			}
 			// a dropped chunk cannot be recovered, fail instead of assembling
@@ -116,6 +117,10 @@ func snapComplete(buf *bytes.Buffer, expected int, final bool) ([]byte, bool) {
 	if expected > 0 {
 		if len(data) >= expected {
 			return data[:expected], true
+		}
+		// the Argus PT sends fewer bytes than it announced, a whole JPEG still counts
+		if final && bytes.HasSuffix(data, jpegEOI) {
+			return data, true
 		}
 		return nil, false
 	}
