@@ -136,6 +136,11 @@ func (i LoginDeviceInfo) IsNVR() bool {
 	return false
 }
 
+// IsHub reports a Reolink Home Hub, which holds its cameras on channels like an NVR.
+func (i LoginDeviceInfo) IsHub() bool {
+	return i.Type == "homehub" || i.TypeInfo == "HOMEHUB"
+}
+
 // IsDualLens reports a standalone camera with more stream channels than real
 // channels: both lenses alarm and stream under the same camera.
 func (i LoginDeviceInfo) IsDualLens() bool {

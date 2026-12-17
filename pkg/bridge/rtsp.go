@@ -657,6 +657,13 @@ func (p *audioPublisher) markUnsupported(reason string) {
 	p.log.Warnf("audio passthrough disabled: %s", reason)
 }
 
+func (p *audioPublisher) holdBack(duration uint32) {
+	// the video clock keeps running over held-back frames, the sample count has to as well
+	if p.anchored {
+		p.nextTimestamp += duration
+	}
+}
+
 func (p *audioPublisher) processAAC(data []byte, timestamp mediaTimestamp, handler *rtspStreamHandler, meta *streamMetadata, publish bool) error {
 	aus, cfg, err := media.ParseAACAccessUnits(data)
 	if err != nil {
@@ -706,7 +713,9 @@ func (p *audioPublisher) processAAC(data []byte, timestamp mediaTimestamp, handl
 	if !handler.ready() {
 		return nil
 	}
+	duration := uint32(len(aus)) * mpeg4audio.SamplesPerAccessUnit //#nosec G115
 	if !publish {
+		p.holdBack(duration)
 		return nil
 	}
 
@@ -715,7 +724,6 @@ func (p *audioPublisher) processAAC(data []byte, timestamp mediaTimestamp, handl
 		return fmt.Errorf("encode AAC RTP: %w", err)
 	}
 
-	duration := uint32(len(aus)) * mpeg4audio.SamplesPerAccessUnit //#nosec G115
 	baseTimestamp := p.nextTimestamp
 	if hasExpectedTS && (timestamp.Authoritative || !p.anchored) {
 		baseTimestamp = expectedTS
@@ -778,7 +786,9 @@ func (p *audioPublisher) processADPCM(data []byte, timestamp mediaTimestamp, han
 	if !handler.ready() {
 		return nil
 	}
+	duration := uint32(len(pcm)) //#nosec G115
 	if !publish {
+		p.holdBack(duration)
 		return nil
 	}
 
@@ -787,7 +797,6 @@ func (p *audioPublisher) processADPCM(data []byte, timestamp mediaTimestamp, han
 		return fmt.Errorf("encode G711 RTP: %w", err)
 	}
 
-	duration := uint32(len(pcm)) //#nosec G115
 	baseTimestamp := p.nextTimestamp
 	if hasExpectedTS && (timestamp.Authoritative || !p.anchored) {
 		baseTimestamp = expectedTS

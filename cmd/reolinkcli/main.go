@@ -199,10 +199,10 @@ func main() {
 		}
 		cmd := args[0]
 		_ = fs.Parse(args[1:])
-		exitOn(client.PTZControl(ctx, ch, cmd, *speed))
+		exitOn(client.PTZControl(ctx, ch, 0, cmd, *speed))
 		if cmd != "stop" {
 			time.Sleep(*duration)
-			exitOn(client.PTZControl(ctx, ch, "stop", 0))
+			exitOn(client.PTZControl(ctx, ch, 0, "stop", 0))
 		}
 		fmt.Println("ok")
 

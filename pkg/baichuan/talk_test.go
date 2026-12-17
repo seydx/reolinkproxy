@@ -2,6 +2,7 @@ package baichuan
 
 import (
 	"encoding/binary"
+	"encoding/xml"
 	"testing"
 
 	"github.com/shareed2k/reolinkproxy/pkg/codec"
@@ -11,24 +12,16 @@ func TestDefaultTalkConfigSelectsADPCMProfile(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := defaultTalkConfig(2, &TalkAbility{
-		Version: "1.1",
-		DuplexList: []talkDuplexOption{
-			{Duplex: "FDX"},
-		},
-		AudioStreamModeList: []talkAudioStreamMode{
-			{AudioStreamMode: "followVideoStream"},
-		},
-		AudioConfigList: []talkAudioConfigOption{
-			{
-				AudioConfig: TalkAudioConfig{
-					AudioType:       "adpcm",
-					SampleRate:      16000,
-					SamplePrecision: 16,
-					LengthPerEncode: 1016,
-					SoundTrack:      "mono",
-				},
-			},
-		},
+		Version:          "1.1",
+		Duplexes:         []string{"FDX"},
+		AudioStreamModes: []string{"followVideoStream"},
+		AudioConfigs: []TalkAudioConfig{{
+			AudioType:       "adpcm",
+			SampleRate:      16000,
+			SamplePrecision: 16,
+			LengthPerEncode: 1016,
+			SoundTrack:      "mono",
+		}},
 	})
 	if err != nil {
 		t.Fatalf("defaultTalkConfig() error = %v", err)
@@ -105,14 +98,36 @@ func TestDefaultTalkConfigPrefersFullDuplexAndFollowVideoStream(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := defaultTalkConfig(0, &TalkAbility{
-		DuplexList:          []talkDuplexOption{{Duplex: "HDX"}, {Duplex: "FDX"}},
-		AudioStreamModeList: []talkAudioStreamMode{{AudioStreamMode: "mixAudioStream"}, {AudioStreamMode: "followVideoStream"}},
-		AudioConfigList:     []talkAudioConfigOption{{AudioConfig: TalkAudioConfig{AudioType: "adpcm", SampleRate: 16000, LengthPerEncode: 1024}}},
+		Duplexes:         []string{"HDX", "FDX"},
+		AudioStreamModes: []string{"mixAudioStream", "followVideoStream"},
+		AudioConfigs:     []TalkAudioConfig{{AudioType: "adpcm", SampleRate: 16000, LengthPerEncode: 1024}},
 	})
 	if err != nil {
 		t.Fatalf("defaultTalkConfig() error = %v", err)
 	}
 	if cfg.Duplex != "FDX" || cfg.AudioStreamMode != "followVideoStream" {
 		t.Fatalf("got duplex %q mode %q, want FDX followVideoStream", cfg.Duplex, cfg.AudioStreamMode)
+	}
+}
+
+func TestTalkAbilityReadsSeveralEntriesInOneList(t *testing.T) {
+	t.Parallel()
+
+	const reply = `<body><TalkAbility version="1.1"><duplexList><duplex>FDX</duplex></duplexList>` +
+		`<audioStreamModeList><audioStreamMode>followVideoStream</audioStreamMode><audioStreamMode>mixAudioStream</audioStreamMode></audioStreamModeList>` +
+		`<audioConfigList><audioConfig><priority>0</priority><audioType>adpcm</audioType><sampleRate>16000</sampleRate>` +
+		`<samplePrecision>16</samplePrecision><lengthPerEncoder>1024</lengthPerEncoder><soundTrack>mono</soundTrack></audioConfig></audioConfigList>` +
+		`</TalkAbility></body>`
+
+	var body talkAbilityBody
+	if err := xml.Unmarshal([]byte(reply), &body); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	cfg, err := defaultTalkConfig(0, body.TalkAbility)
+	if err != nil {
+		t.Fatalf("defaultTalkConfig() error = %v", err)
+	}
+	if cfg.AudioStreamMode != "followVideoStream" || cfg.AudioConfig.LengthPerEncode != 1024 {
+		t.Fatalf("got mode %q length %d, want followVideoStream 1024", cfg.AudioStreamMode, cfg.AudioConfig.LengthPerEncode)
 	}
 }

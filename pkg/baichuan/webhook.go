@@ -106,28 +106,3 @@ func ParseBatteryXML(xmlText string) []BatteryInfo {
 func (c *Client) ListenForSleep(ctx context.Context, channel uint8, callback func(sleeping bool)) func() {
 	return c.listenForStates(ctx, msgIDChannelInfoList, ParseSleepStates, channel, callback)
 }
-
-type xmlChannelInfoListBody struct {
-	ChannelInfos []struct {
-		ChannelID  int    `xml:"channelId"`
-		LoginState string `xml:"loginState"`
-	} `xml:"ChannelInfoList>ChannelInfo"`
-}
-
-// ParseSleepStates decodes a channel-info push XML body (cmd 145) into the
-// per-channel sleep state (loginState "standby" = sleeping).
-func ParseSleepStates(xmlText string) map[int]bool {
-	if xmlText == "" {
-		return nil
-	}
-	var body xmlChannelInfoListBody
-	if err := xml.Unmarshal([]byte(xmlText), &body); err != nil {
-		return nil
-	}
-
-	states := make(map[int]bool, len(body.ChannelInfos))
-	for _, info := range body.ChannelInfos {
-		states[info.ChannelID] = info.LoginState == "standby"
-	}
-	return states
-}

@@ -117,7 +117,14 @@ const (
 	StreamMain   Stream = "mainStream"
 	StreamSub    Stream = "subStream"
 	StreamExtern Stream = "externStream"
+	// StreamSecondLens is the second lens of a dual-lens camera behind a
+	// recorder, which serves it as the extern stream of the camera's channel.
+	StreamSecondLens Stream = "secondLens"
+	// StreamSecondLensFluent is the low-resolution stream of that lens, the recorder's mobile stream.
+	StreamSecondLensFluent Stream = "secondLensFluent"
 )
+
+const streamMobile Stream = "mobileStream"
 
 // ErrIdle is the terminal error of a connection that CloseWhenIdle dropped
 // because nothing used it, not because anything went wrong.

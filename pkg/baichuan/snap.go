@@ -108,6 +108,13 @@ func channelExtension(channel uint8) []byte {
 	return fmt.Appendf(nil, `<?xml version="1.0" encoding="utf-8"?><Extension version="1.1"><channelId>%d</channelId></Extension>`, channel)
 }
 
+func lensExtension(channel uint8, lens uint8) []byte {
+	if lens == 0 {
+		return channelExtension(channel)
+	}
+	return fmt.Appendf(nil, `<?xml version="1.0" encoding="utf-8"?><Extension version="1.1"><channelId>%d</channelId><subChannel>%d</subChannel></Extension>`, channel, lens)
+}
+
 // jpegEOI is the JPEG end-of-image marker, the completion fallback when the
 // camera does not announce a picture size.
 var jpegEOI = []byte{0xff, 0xd9}

@@ -65,6 +65,8 @@ type Client struct {
 	// connection. Firmwares that accept the subscription without ever pushing
 	// need it re-sent, so the state has to be per connection.
 	alarmPushed atomic.Bool
+
+	channelInfoXML atomic.Pointer[string]
 }
 
 func (c *Client) warnf(format string, args ...any) {
@@ -170,6 +172,11 @@ func (c *Client) readLoop() {
 }
 
 func (c *Client) dispatch(msg *Message) {
+	if msg.Header.MsgID == msgIDChannelInfoList && msg.XML != "" {
+		xmlText := msg.XML
+		c.channelInfoXML.Store(&xmlText)
+	}
+
 	c.pendingMu.Lock()
 	respCh := c.pending[pendingKey{msgID: msg.Header.MsgID, msgNum: msg.Header.MsgNum}]
 	c.pendingMu.Unlock()
@@ -493,12 +500,28 @@ func (c *Client) subscribe(msgID uint32) (*subscription, func()) {
 }
 
 func (c *Client) listenForStates(ctx context.Context, msgID uint32, parse func(string) map[int]bool, channel uint8, callback func(bool)) func() {
+	return c.listen(ctx, msgID, nil, func(xmlText string) {
+		if state, ok := parse(xmlText)[int(channel)]; ok {
+			callback(state)
+		}
+	})
+}
+
+func (c *Client) listen(ctx context.Context, msgID uint32, kept func() *string, handle func(xmlText string)) func() {
 	sub, unsubscribe := c.Subscribe(msgID)
+	// read after subscribing, so a push that comes in between is delivered twice rather than lost
+	var first *string
+	if kept != nil {
+		first = kept()
+	}
 	stop := make(chan struct{})
 
 	go func() {
 		defer unsubscribe()
 
+		if first != nil {
+			handle(*first)
+		}
 		for {
 			select {
 			case <-ctx.Done():
@@ -508,11 +531,8 @@ func (c *Client) listenForStates(ctx context.Context, msgID uint32, parse func(s
 			case <-stop:
 				return
 			case msg := <-sub:
-				if msg == nil {
-					continue
-				}
-				if state, ok := parse(msg.XML)[int(channel)]; ok {
-					callback(state)
+				if msg != nil {
+					handle(msg.XML)
 				}
 			}
 		}
@@ -532,8 +552,8 @@ func (c *Client) StartPreview(ctx context.Context, channel uint8, stream Stream)
 		return nil, err
 	}
 
-	streamType, handle := streamParams(stream)
-	body, err := buildPreviewXML(channel, handle, stream)
+	streamType, handle, wire := streamParams(channel, stream)
+	body, err := buildPreviewXML(channel, handle, wire)
 	if err != nil {
 		return nil, err
 	}
@@ -629,7 +649,7 @@ func (c *Client) StopPreview(ctx context.Context, channel uint8, stream Stream) 
 		return err
 	}
 
-	streamType, handle := streamParams(stream)
+	streamType, handle, _ := streamParams(channel, stream)
 	body, err := buildStopPreviewXML(channel, handle)
 	if err != nil {
 		return err
@@ -767,14 +787,19 @@ func (c *Client) setNegotiatedEncryption(code uint16) {
 	c.negotiated = true
 }
 
-func streamParams(stream Stream) (uint8, uint32) {
+func streamParams(channel uint8, stream Stream) (streamType uint8, handle uint32, wire Stream) {
 	switch stream {
 	case StreamSub:
-		return 1, 256
+		return 1, 256, stream
 	case StreamExtern:
-		return 2, 1024
+		return 2, 1024, stream
+	// the Reolink app asks a recorder for the second lens with these header bytes and the channel added to the handle
+	case StreamSecondLens:
+		return 4, 1024 + uint32(channel), StreamExtern
+	case StreamSecondLensFluent:
+		return 2, 512 + uint32(channel), streamMobile
 	default:
-		return 0, 0
+		return 0, 0, stream
 	}
 }
 

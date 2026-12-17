@@ -42,6 +42,7 @@ type cameraEvents struct {
 	onFloodlight func(on bool)
 	onTamper     func(tampered bool)
 	onAudioHint  func(profile string, hint AudioHint)
+	onChannels   func([]baichuan.ChannelInfo)
 
 	lastVisitor    bool
 	lastMotion     *MotionEvent
@@ -50,6 +51,7 @@ type cameraEvents struct {
 	lastTamper     *bool
 	lastAudioHint  map[string]AudioHint
 	lastConnection *bool
+	lastChannels   []baichuan.ChannelInfo
 }
 
 // OnMotion registers the handler invoked on motion/AI state changes.
@@ -119,6 +121,19 @@ func (c *Camera) reportAudioHint(profile string, hint AudioHint) {
 
 	if changed && onAudioHint != nil {
 		onAudioHint(profile, hint)
+	}
+}
+
+// OnRecorderChannels registers the handler invoked with the channel list of the
+// NVR or Hub the camera sits behind, replaying the last list and then every new one.
+func (c *Camera) OnRecorderChannels(fn func([]baichuan.ChannelInfo)) {
+	c.events.mu.Lock()
+	c.events.onChannels = fn
+	last := c.events.lastChannels
+	c.events.mu.Unlock()
+
+	if fn != nil && last != nil {
+		fn(last)
 	}
 }
 

@@ -13,6 +13,10 @@ func (c *Client) execCommand(ctx context.Context, msgID uint32, channel uint8, b
 	return c.exec(ctx, msgID, headerChannelID(channel), channelExtension(channel), body)
 }
 
+func (c *Client) execLensCommand(ctx context.Context, msgID uint32, channel uint8, lens uint8, body any) (*Message, error) {
+	return c.exec(ctx, msgID, headerChannelID(channel), lensExtension(channel, lens), body)
+}
+
 // execHostCommand sends a device-scoped XML command on the host channel (250).
 // NVRs/HomeHubs reject host-level commands addressed to a stream channel.
 func (c *Client) execHostCommand(ctx context.Context, msgID uint32, body any) (*Message, error) {
@@ -138,20 +142,21 @@ func (c *Client) PlayQuickReply(ctx context.Context, channel uint8, fileID int) 
 	return err
 }
 
-// PTZControl sends a raw PTZ command to the camera.
-func (c *Client) PTZControl(ctx context.Context, channel uint8, command string, speed int) error {
+// PTZControl sends a raw PTZ command to the camera, or with lens 1 to the
+// second lens of a dual-lens camera behind a recorder.
+func (c *Client) PTZControl(ctx context.Context, channel uint8, lens uint8, command string, speed int) error {
 	if speed == 0 {
 		speed = 32
 	}
-	_, err := c.execCommand(ctx, msgIDPTZControl, channel, xmlPtzControlBody{
+	_, err := c.execLensCommand(ctx, msgIDPTZControl, channel, lens, xmlPtzControlBody{
 		PtzControl: xmlPtzControl{Version: "1.1", ChannelID: channel, Command: command, Speed: speed},
 	})
 	return err
 }
 
-// PTZPreset moves the camera to a saved PTZ preset ID.
-func (c *Client) PTZPreset(ctx context.Context, channel uint8, presetID int) error {
-	_, err := c.execCommand(ctx, msgIDPTZControlPreset, channel, xmlPtzPresetBody{
+// PTZPreset moves the camera, or with lens 1 its second lens, to a saved PTZ preset ID.
+func (c *Client) PTZPreset(ctx context.Context, channel uint8, lens uint8, presetID int) error {
+	_, err := c.execLensCommand(ctx, msgIDPTZControlPreset, channel, lens, xmlPtzPresetBody{
 		PtzPreset: xmlPtzPreset{Version: "1.1", ChannelID: channel, PresetList: xmlPtzPresetList{Preset: xmlPtzPresetItem{ID: presetID, Command: "toPos"}}},
 	})
 	return err
@@ -164,11 +169,12 @@ type PTZPreset struct {
 	Name string
 }
 
-// GetPTZPresets lists the PTZ positions stored on the camera. Presets renamed
+// GetPTZPresets lists the PTZ positions stored on the camera, or with lens 1
+// on the second lens of a dual-lens camera behind a recorder. Presets renamed
 // or added in the Reolink app show up here, so callers refresh instead of
 // caching for the session.
-func (c *Client) GetPTZPresets(ctx context.Context, channel uint8) ([]PTZPreset, error) {
-	resp, err := c.execCommand(ctx, msgIDPTZPresetGet, channel, nil)
+func (c *Client) GetPTZPresets(ctx context.Context, channel uint8, lens uint8) ([]PTZPreset, error) {
+	resp, err := c.execLensCommand(ctx, msgIDPTZPresetGet, channel, lens, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -38,6 +38,19 @@ type ChannelCapabilities struct {
 	// AITypes lists the supported AI detections ("people", "vehicle", "face",
 	// "dog_cat", "package"). Empty for non-AI cameras.
 	AITypes []string
+	// SubChannels are the lenses of a dual-lens camera behind a recorder, Channel
+	// holding the sub channel: 0 the fixed lens, 1 the second lens.
+	SubChannels []ChannelCapabilities
+}
+
+// SubChannel returns the capabilities of one lens of a dual-lens camera behind a recorder.
+func (c *ChannelCapabilities) SubChannel(id int) (ChannelCapabilities, bool) {
+	for _, sub := range c.SubChannels {
+		if sub.Channel == id {
+			return sub, true
+		}
+	}
+	return ChannelCapabilities{}, false
 }
 
 // Support is the decoded device capability report (msg 199).
@@ -73,16 +86,17 @@ type xmlSupport struct {
 }
 
 type xmlSupportItem struct {
-	ChnID           int    `xml:"chnID"`
-	ChannelType     string `xml:"channelType"`
-	PTZType         int    `xml:"ptzType"`
-	Battery         int    `xml:"battery"`
-	DoorbellVersion int    `xml:"doorbellVersion"`
-	AudioVersion    int    `xml:"audioVersion"`
-	LedCtrl         int    `xml:"ledCtrl"`
-	IPCAudioTalk    *int   `xml:"ipcAudioTalk"`
-	Motion          int    `xml:"motion"`
-	AIType          int    `xml:"aitype"`
+	ChnID           int              `xml:"chnID"`
+	ChannelType     string           `xml:"channelType"`
+	PTZType         int              `xml:"ptzType"`
+	Battery         int              `xml:"battery"`
+	DoorbellVersion int              `xml:"doorbellVersion"`
+	AudioVersion    int              `xml:"audioVersion"`
+	LedCtrl         int              `xml:"ledCtrl"`
+	IPCAudioTalk    *int             `xml:"ipcAudioTalk"`
+	Motion          int              `xml:"motion"`
+	AIType          int              `xml:"aitype"`
+	SubItems        []xmlSupportItem `xml:"subItem"`
 }
 
 // GetSupport queries and decodes the device capability report (msg 199).
@@ -173,6 +187,10 @@ func decodeChannelCapabilities(item xmlSupportItem, deviceTalk bool) ChannelCapa
 		if (item.AIType>>ai.bit)&1 == 1 && !slices.Contains(caps.AITypes, ai.name) {
 			caps.AITypes = append(caps.AITypes, ai.name)
 		}
+	}
+
+	for _, sub := range item.SubItems {
+		caps.SubChannels = append(caps.SubChannels, decodeChannelCapabilities(sub, deviceTalk))
 	}
 
 	return caps

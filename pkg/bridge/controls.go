@@ -8,6 +8,8 @@ import (
 	"github.com/shareed2k/reolinkproxy/pkg/baichuan"
 )
 
+var errNoLensSnapshot = errors.New("the recorder has no snapshot of the second lens")
+
 // Battery queries the current battery state. Mains-powered cameras return an
 // error.
 func (c *Camera) Battery(ctx context.Context) (BatteryState, error) {
@@ -27,6 +29,10 @@ func (c *Camera) Battery(ctx context.Context) (BatteryState, error) {
 // start required). Bound the wait with a context deadline — a sleeping
 // battery camera first has to wake up.
 func (c *Camera) Snapshot(ctx context.Context) ([]byte, error) {
+	if c.cfg.Lens > 0 {
+		// a snapshot request names the channel only, the recorder would answer with the other lens
+		return nil, errNoLensSnapshot
+	}
 	var img []byte
 	err := c.device.WithClient(ctx, func(client *baichuan.Client) error {
 		var err error
@@ -60,14 +66,14 @@ func (c *Camera) SetWhiteLed(ctx context.Context, on bool) error {
 // "leftUp", …, "zoomInc", "zoomDec", "stop") at the given speed.
 func (c *Camera) PTZ(ctx context.Context, command string, speed int) error {
 	return c.device.WithClient(ctx, func(client *baichuan.Client) error {
-		return client.PTZControl(ctx, c.channel(), command, speed)
+		return client.PTZControl(ctx, c.channel(), c.lens(), command, speed)
 	})
 }
 
 // PTZPreset moves the camera to a stored PTZ preset.
 func (c *Camera) PTZPreset(ctx context.Context, presetID int) error {
 	return c.device.WithClient(ctx, func(client *baichuan.Client) error {
-		return client.PTZPreset(ctx, c.channel(), presetID)
+		return client.PTZPreset(ctx, c.channel(), c.lens(), presetID)
 	})
 }
 
@@ -76,7 +82,7 @@ func (c *Camera) PTZPresets(ctx context.Context) ([]baichuan.PTZPreset, error) {
 	var presets []baichuan.PTZPreset
 	err := c.device.WithClient(ctx, func(client *baichuan.Client) error {
 		var err error
-		presets, err = client.GetPTZPresets(ctx, c.channel())
+		presets, err = client.GetPTZPresets(ctx, c.channel(), c.lens())
 		return err
 	})
 	return presets, err
@@ -108,6 +114,11 @@ func (c *Camera) Capabilities(ctx context.Context) (baichuan.ChannelCapabilities
 		var ok bool
 		if caps, ok = support.CapabilitiesFor(c.channel()); !ok {
 			return fmt.Errorf("support report has no channel %d", c.channel())
+		}
+		if c.cfg.Lens > 0 {
+			if caps, ok = caps.SubChannel(c.cfg.Lens); !ok {
+				return fmt.Errorf("support report has no lens %d on channel %d", c.cfg.Lens, c.channel())
+			}
 		}
 		return nil
 	})
@@ -170,6 +181,10 @@ func (c *Camera) RingChime(ctx context.Context, chimeID int, tone int) error {
 
 func (c *Camera) channel() uint8 {
 	return uint8(c.cfg.Channel) //#nosec G115
+}
+
+func (c *Camera) lens() uint8 {
+	return uint8(c.cfg.Lens) //#nosec G115
 }
 
 func boolToInt(v bool) int {

@@ -408,3 +408,58 @@ func TestWritePacketDropsAMediaTheSessionDoesNotCarry(t *testing.T) {
 	}
 	handler.writePacket(audio, &rtp.Packet{Header: rtp.Header{Version: 2, PayloadType: 97}, Payload: []byte{0x01, 0x02, 0x03}})
 }
+
+func TestAudioKeepsCountingWhileHeldBack(t *testing.T) {
+	t.Parallel()
+
+	server := &gortsplib.Server{RTSPAddress: "127.0.0.1:0"}
+	if err := server.Start(); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	defer server.Close()
+
+	handler := newRTSPStreamHandler("cam/stream")
+	handler.attachServer(server)
+	meta := &streamMetadata{name: "stream"}
+	publisher := &audioPublisher{log: NopLogger{}}
+
+	frame, err := mpeg4audio.ADTSPackets{{
+		Type:         mpeg4audio.ObjectTypeAACLC,
+		SampleRate:   16000,
+		ChannelCount: 1,
+		AU:           make([]byte, 16),
+	}}.Marshal()
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	videoAt := func(us uint64) mediaTimestamp { return mediaTimestamp{Microseconds: us, Valid: true} }
+
+	if err := publisher.processAAC(frame, videoAt(1_000_000), handler, meta, true); err != nil {
+		t.Fatalf("processAAC() error = %v", err)
+	}
+	video := &description.Media{
+		Type:    description.MediaTypeVideo,
+		Control: "trackID=0",
+		Formats: []format.Format{&format.H264{PayloadTyp: 96, PacketizationMode: 1}},
+	}
+	if err := handler.setReady(video, publisher.mediaDescription()); err != nil {
+		t.Fatalf("setReady() error = %v", err)
+	}
+
+	if err := publisher.processAAC(frame, videoAt(1_000_000), handler, meta, true); err != nil {
+		t.Fatalf("processAAC() error = %v", err)
+	}
+	start := publisher.nextTimestamp
+	for i := range 10 {
+		if err := publisher.processAAC(frame, videoAt(1_064_000+uint64(i)*64_000), handler, meta, false); err != nil {
+			t.Fatalf("processAAC() error = %v", err)
+		}
+	}
+	if err := publisher.processAAC(frame, videoAt(1_704_000), handler, meta, true); err != nil {
+		t.Fatalf("processAAC() error = %v", err)
+	}
+
+	if got, want := publisher.nextTimestamp-start, uint32(11*mpeg4audio.SamplesPerAccessUnit); got != want {
+		t.Fatalf("audio advanced %d samples over 11 frames, want %d", got, want)
+	}
+}

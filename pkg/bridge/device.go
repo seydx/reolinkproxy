@@ -77,6 +77,9 @@ type cameraDevice struct {
 	// audioSeen remembers per stream whether audio ever showed up, so a stream
 	// that carries audio gets the patient startup window on every restart
 	audioSeen map[baichuan.Stream]bool
+
+	// unix nanos
+	lastPacket atomic.Int64
 }
 
 // audioKnown reports the remembered audio verdict for a stream, and whether
@@ -456,6 +459,7 @@ func (m *cameraDevice) pumpPreview(
 				return previewContextDone
 			case out <- packet:
 			}
+			m.lastPacket.Store(time.Now().UnixNano())
 			if !stallTimer.Stop() {
 				select {
 				case <-stallTimer.C:
@@ -493,6 +497,7 @@ type eventHandlers struct {
 	battery           func(baichuan.BatteryInfo)
 	sleep             func(sleeping bool)
 	floodlight        func(on bool)
+	channelInfo       func([]baichuan.ChannelInfo)
 	motionUnsupported func()
 	// pollBattery queries the battery state once per (re)connect so the
 	// consumer has a value before the first spontaneous push.
@@ -684,6 +689,11 @@ func (m *cameraDevice) watchEventsLoop(ctx context.Context, channel uint8, handl
 			cancelFloodlight = client.ListenForFloodlight(ctx, channel, handlers.floodlight)
 		}
 
+		cancelChannels := func() {}
+		if handlers.channelInfo != nil && client.LoginDeviceInfo().IsNVR() {
+			cancelChannels = client.ListenForChannelInfo(ctx, handlers.channelInfo)
+		}
+
 		_ = m.setupWebhookAndBatteryPoll(ctx, client, channel, handlers)
 
 		if motionUnsupported && handlers.battery == nil {
@@ -697,6 +707,7 @@ func (m *cameraDevice) watchEventsLoop(ctx context.Context, channel uint8, handl
 		cancelBattery()
 		cancelSleep()
 		cancelFloodlight()
+		cancelChannels()
 	}
 }
 

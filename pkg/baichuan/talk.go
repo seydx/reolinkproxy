@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 )
@@ -43,22 +44,11 @@ type TalkConfig struct {
 
 // TalkAbility is the talk capability block returned by the camera.
 type TalkAbility struct {
-	Version             string                  `xml:"version,attr"`
-	DuplexList          []talkDuplexOption      `xml:"duplexList"`
-	AudioStreamModeList []talkAudioStreamMode   `xml:"audioStreamModeList"`
-	AudioConfigList     []talkAudioConfigOption `xml:"audioConfigList"`
-}
-
-type talkDuplexOption struct {
-	Duplex string `xml:"duplex"`
-}
-
-type talkAudioStreamMode struct {
-	AudioStreamMode string `xml:"audioStreamMode"`
-}
-
-type talkAudioConfigOption struct {
-	AudioConfig TalkAudioConfig `xml:"audioConfig"`
+	Version string `xml:"version,attr"`
+	// some cameras (D340P) list several entries inside one list element
+	Duplexes         []string          `xml:"duplexList>duplex"`
+	AudioStreamModes []string          `xml:"audioStreamModeList>audioStreamMode"`
+	AudioConfigs     []TalkAudioConfig `xml:"audioConfigList>audioConfig"`
 }
 
 type talkAbilityBody struct {
@@ -238,12 +228,11 @@ func defaultTalkConfig(channel uint8, ability *TalkAbility) (TalkConfig, error) 
 	if ability == nil {
 		return TalkConfig{}, &UnsupportedTalkError{Reason: "empty talk ability"}
 	}
-	if len(ability.DuplexList) == 0 || len(ability.AudioStreamModeList) == 0 || len(ability.AudioConfigList) == 0 {
+	if len(ability.Duplexes) == 0 || len(ability.AudioStreamModes) == 0 || len(ability.AudioConfigs) == 0 {
 		return TalkConfig{}, &UnsupportedTalkError{Reason: "camera returned no talk profiles"}
 	}
 
-	for _, option := range ability.AudioConfigList {
-		cfg := option.AudioConfig
+	for _, cfg := range ability.AudioConfigs {
 		if cfg.AudioType != "adpcm" {
 			continue
 		}
@@ -258,21 +247,15 @@ func defaultTalkConfig(channel uint8, ability *TalkAbility) (TalkConfig, error) 
 
 		cfg.Priority = nil
 
-		duplex := ability.DuplexList[0].Duplex
-		for _, d := range ability.DuplexList {
-			if d.Duplex == "FDX" {
-				duplex = d.Duplex
-				break
-			}
+		duplex := ability.Duplexes[0]
+		if slices.Contains(ability.Duplexes, "FDX") {
+			duplex = "FDX"
 		}
 
 		// the Reolink app picks followVideoStream whenever the camera offers it
-		audioMode := ability.AudioStreamModeList[0].AudioStreamMode
-		for _, m := range ability.AudioStreamModeList {
-			if m.AudioStreamMode == "followVideoStream" {
-				audioMode = m.AudioStreamMode
-				break
-			}
+		audioMode := ability.AudioStreamModes[0]
+		if slices.Contains(ability.AudioStreamModes, "followVideoStream") {
+			audioMode = "followVideoStream"
 		}
 
 		return TalkConfig{

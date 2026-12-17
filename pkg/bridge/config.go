@@ -29,6 +29,9 @@ type CameraConfig struct {
 	Streams []string
 	// Channel selects the camera channel on multi-channel devices (NVR/Hub).
 	Channel int
+	// Lens 1 streams and steers the second lens of a dual-lens camera on
+	// Channel of an NVR, 0 the channel's own picture.
+	Lens int
 	// RTSPPath overrides the base RTSP path (default "<Name>/stream").
 	RTSPPath string
 	// TalkProfile selects which profile gets the clean base-path alias (and
@@ -125,6 +128,9 @@ func (c *CameraConfig) Validate() error {
 	}
 	if c.Host == "" && c.UID == "" {
 		return fmt.Errorf("camera host or uid is required")
+	}
+	if c.Lens < 0 || c.Lens > 1 {
+		return fmt.Errorf("camera lens must be 0 or 1, got %d", c.Lens)
 	}
 	if c.TalkProfile != "" && !c.hasStream(c.TalkProfile) {
 		return fmt.Errorf("camera talk profile %q must be one of configured streams %v", c.TalkProfile, c.Streams)

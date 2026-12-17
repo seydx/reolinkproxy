@@ -218,14 +218,21 @@ func (b *Bridge) AddCamera(cfg CameraConfig) (*Camera, error) {
 		}
 	}
 
+	alarm := cam.handleAlarm
+	if cfg.Lens > 0 {
+		// both lenses alarm on the channel, the channel's own camera reports them
+		alarm = nil
+	}
+
 	// Wire event dispatch before anything can connect, so the first login
 	// already reports its connection state.
-	device.onState = cam.handleConnection
+	device.onState = cam.handleLink
 	device.WatchEvents(ctx, uint8(cfg.Channel), eventHandlers{ //#nosec G115
-		alarm:      cam.handleAlarm,
-		battery:    cam.handleBattery,
-		sleep:      cam.handleSleep,
-		floodlight: cam.handleFloodlight,
+		alarm:       alarm,
+		battery:     cam.handleBattery,
+		sleep:       cam.handleSleep,
+		floodlight:  cam.handleFloodlight,
+		channelInfo: cam.handleChannelInfo,
 		motionUnsupported: func() {
 			if motionState != nil {
 				motionState.markUnsupported()
@@ -236,6 +243,8 @@ func (b *Bridge) AddCamera(cfg CameraConfig) (*Camera, error) {
 		webhookURL:  webhookURL,
 		lowPower:    letSleep && webhookURL != "",
 	})
+
+	go cam.watchPresence(ctx)
 
 	metas, streamPaths := b.setupCameraStreams(ctx, cam, cfg, device, talkPublisher, motionState)
 	cam.streams = metas
@@ -352,12 +361,19 @@ func (b *Bridge) setupCameraStreams(
 			hint = &h
 		}
 		profile := s
+		stream := parseStream(s)
+		switch {
+		case cfg.Lens > 0 && stream == baichuan.StreamSub:
+			stream = baichuan.StreamSecondLensFluent
+		case cfg.Lens > 0:
+			stream = baichuan.StreamSecondLens
+		}
 
 		go b.runStream(
 			ctx,
 			device,
 			uint8(cfg.Channel), //#nosec G115
-			parseStream(s),
+			stream,
 			streamHandler,
 			meta,
 			cfg.streamPauseConfig(motionState),
@@ -420,6 +436,7 @@ type Camera struct {
 	streams       []*streamMetadata
 	events        cameraEvents
 	webhookAlarms baichuan.AlarmMerger
+	presence      channelPresence
 }
 
 // Name returns the camera name.
