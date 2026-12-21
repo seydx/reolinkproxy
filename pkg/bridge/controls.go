@@ -8,8 +8,6 @@ import (
 	"github.com/shareed2k/reolinkproxy/pkg/baichuan"
 )
 
-var errNoLensSnapshot = errors.New("the recorder has no snapshot of the second lens")
-
 // Battery queries the current battery state. Mains-powered cameras return an
 // error.
 func (c *Camera) Battery(ctx context.Context) (BatteryState, error) {
@@ -29,14 +27,14 @@ func (c *Camera) Battery(ctx context.Context) (BatteryState, error) {
 // start required). Bound the wait with a context deadline — a sleeping
 // battery camera first has to wake up.
 func (c *Camera) Snapshot(ctx context.Context) ([]byte, error) {
-	if c.cfg.Lens > 0 {
-		// a snapshot request names the channel only, the recorder would answer with the other lens
-		return nil, errNoLensSnapshot
-	}
 	var img []byte
 	err := c.device.WithClient(ctx, func(client *baichuan.Client) error {
 		var err error
-		img, err = client.Snap(ctx, c.channel())
+		if c.cfg.Lens > 0 {
+			img, err = client.SnapSecondLens(ctx, c.channel())
+		} else {
+			img, err = client.Snap(ctx, c.channel())
+		}
 		return err
 	})
 	return img, err

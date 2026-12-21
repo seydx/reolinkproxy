@@ -35,6 +35,16 @@ type xmlSnapReply struct {
 // client and chunks are collected by message ID: response code 200 means more
 // data follows, 201 marks the final chunk.
 func (c *Client) Snap(ctx context.Context, channel uint8) ([]byte, error) {
+	return c.snap(ctx, channel, channel)
+}
+
+// SnapSecondLens requests a snapshot of the second lens of a dual-lens camera behind a recorder.
+func (c *Client) SnapSecondLens(ctx context.Context, channel uint8) ([]byte, error) {
+	// the recorder picks the lens by logicChannel, a subChannel extension is not needed
+	return c.snap(ctx, channel, 1)
+}
+
+func (c *Client) snap(ctx context.Context, channel, logicChannel uint8) ([]byte, error) {
 	if err := c.Login(ctx); err != nil {
 		return nil, err
 	}
@@ -46,7 +56,7 @@ func (c *Client) Snap(ctx context.Context, channel uint8) ([]byte, error) {
 		Snap: xmlSnap{
 			Version:      "1.1",
 			ChannelID:    channel,
-			LogicChannel: channel,
+			LogicChannel: logicChannel,
 			StreamType:   "main",
 		},
 	})
