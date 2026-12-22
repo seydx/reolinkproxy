@@ -289,7 +289,7 @@ func runListen(ctx context.Context, client *baichuan.Client, channel uint8, dura
 	listenCtx, cancel := context.WithTimeout(ctx, duration)
 	defer cancel()
 
-	cancelAlarms, err := client.ListenForAlarms(listenCtx, channel, func(state baichuan.AlarmState) {
+	cancelAlarms, err := client.ListenForAlarms(listenCtx, channel, 0, func(state baichuan.AlarmState) {
 		fmt.Printf("[%s] alarm: motion=%t aiTypes=%v\n", time.Now().Format("15:04:05.000"), state.MotionDetected, state.AITypes)
 	})
 	if err != nil {

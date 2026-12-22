@@ -295,7 +295,7 @@ func TestParseAlarmReportsEventsForOtherChannels(t *testing.T) {
 </AlarmEventList>
 </body>`
 
-	res, err := parseAlarm(xmlText, 0, false)
+	res, err := parseAlarm(xmlText, 0, 0, false)
 	if err != nil {
 		t.Fatalf("parseAlarm() error: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestParseAlarmIgnoresDayNightPush(t *testing.T) {
 </DayNightEventList>
 </body>`
 
-	res, err := parseAlarm(xmlText, 0, false)
+	res, err := parseAlarm(xmlText, 0, 0, false)
 	if err != nil {
 		t.Fatalf("parseAlarm() error: %v", err)
 	}
@@ -506,5 +506,43 @@ func TestParseAlarmStateTamper(t *testing.T) {
 	}
 	if !state.Tamper || !state.MotionDetected {
 		t.Fatalf("tamper = %t, motion = %t, want both", state.Tamper, state.MotionDetected)
+	}
+}
+
+func TestParseAlarmSplitsTheLensesOfARecorderChannel(t *testing.T) {
+	t.Parallel()
+
+	// an OMVI 3i behind a Home Hub, one event per lens
+	xmlText := `<?xml version="1.0" encoding="UTF-8" ?>
+<body>
+<AlarmEventList version="1.1">
+<AlarmEvent version="1.1"><channelId>2</channelId><subChannel>0</subChannel><status>MD</status><AItype>people,dog_cat</AItype><recording>0</recording><timeStamp>0</timeStamp></AlarmEvent>
+<AlarmEvent version="1.1"><channelId>2</channelId><subChannel>1</subChannel><status>none</status><AItype>none</AItype><recording>0</recording><timeStamp>0</timeStamp></AlarmEvent>
+</AlarmEventList>
+</body>`
+
+	channel, err := parseAlarm(xmlText, 2, 0, false)
+	if err != nil {
+		t.Fatalf("parseAlarm() error: %v", err)
+	}
+	if !channel.matched || !channel.state.MotionDetected || !slices.Equal(channel.state.AITypes, []string{"people", "dog_cat"}) {
+		t.Fatalf("channel camera = %+v, want motion with people and dog_cat from either lens", channel)
+	}
+
+	lens, err := parseAlarm(xmlText, 2, 1, false)
+	if err != nil {
+		t.Fatalf("parseAlarm() error: %v", err)
+	}
+	if !lens.matched || lens.state.Active() {
+		t.Fatalf("second lens = %+v, want its own idle event", lens)
+	}
+
+	untagged := `<?xml version="1.0" encoding="UTF-8" ?><body><AlarmEventList><AlarmEvent><channelId>2</channelId><status>MD</status><AItype>people</AItype></AlarmEvent></AlarmEventList></body>`
+	lens, err = parseAlarm(untagged, 2, 1, false)
+	if err != nil {
+		t.Fatalf("parseAlarm() error: %v", err)
+	}
+	if lens.matched {
+		t.Fatal("an event without a lens belongs to the channel's own camera")
 	}
 }

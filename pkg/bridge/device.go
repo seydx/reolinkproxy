@@ -499,6 +499,7 @@ type eventHandlers struct {
 	floodlight        func(on bool)
 	channelInfo       func([]baichuan.ChannelInfo)
 	motionUnsupported func()
+	lens              uint8
 	// pollBattery queries the battery state once per (re)connect so the
 	// consumer has a value before the first spontaneous push.
 	pollBattery bool
@@ -768,7 +769,7 @@ func (m *cameraDevice) setupAlarmListener(ctx context.Context, client *baichuan.
 	}
 
 	m.log.Debugf("events: establishing alarm listener for %s...", m.cameraName)
-	cancelAlarms, err := client.ListenForAlarms(ctx, channel, handlers.alarm)
+	cancelAlarms, err := client.ListenForAlarms(ctx, channel, handlers.lens, handlers.alarm)
 	if err == nil {
 		return cancelAlarms, true
 	}

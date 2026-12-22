@@ -218,17 +218,12 @@ func (b *Bridge) AddCamera(cfg CameraConfig) (*Camera, error) {
 		}
 	}
 
-	alarm := cam.handleAlarm
-	if cfg.Lens > 0 {
-		// both lenses alarm on the channel, the channel's own camera reports them
-		alarm = nil
-	}
-
 	// Wire event dispatch before anything can connect, so the first login
 	// already reports its connection state.
 	device.onState = cam.handleLink
 	device.WatchEvents(ctx, uint8(cfg.Channel), eventHandlers{ //#nosec G115
-		alarm:       alarm,
+		alarm:       cam.handleAlarm,
+		lens:        uint8(cfg.Lens), //#nosec G115
 		battery:     cam.handleBattery,
 		sleep:       cam.handleSleep,
 		floodlight:  cam.handleFloodlight,

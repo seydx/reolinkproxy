@@ -17,10 +17,11 @@ type AlarmEventList struct {
 
 // AlarmEvent represents a single motion or AI alarm event.
 type AlarmEvent struct {
-	ChannelID uint8         `xml:"channelId"`
-	Status    string        `xml:"status"`
-	AIType    string        `xml:"AItype"`
-	SmartAI   []SmartAIType `xml:"smartAiTypeList>smartAiType"`
+	ChannelID  uint8         `xml:"channelId"`
+	SubChannel *uint8        `xml:"subChannel"`
+	Status     string        `xml:"status"`
+	AIType     string        `xml:"AItype"`
+	SmartAI    []SmartAIType `xml:"smartAiTypeList>smartAiType"`
 }
 
 // SmartAIType is one zone-based smart detection (crossline, intrusion,
@@ -141,8 +142,9 @@ func (c *Client) AlarmPushSeen() bool {
 }
 
 // ListenForAlarms subscribes to motion/AI alarm events and invokes the
-// callback with each decoded update for the channel.
-func (c *Client) ListenForAlarms(ctx context.Context, channel uint8, callback func(AlarmState)) (func(), error) {
+// callback with each decoded update for the channel, or with lens > 0 for
+// that lens of a dual-lens camera behind a recorder.
+func (c *Client) ListenForAlarms(ctx context.Context, channel, lens uint8, callback func(AlarmState)) (func(), error) {
 	if err := c.Login(ctx); err != nil {
 		return nil, err
 	}
@@ -184,6 +186,10 @@ func (c *Client) ListenForAlarms(ctx context.Context, channel uint8, callback fu
 		updateYolo := func(msg *Message, cmd int) {
 			// no other push shares the yolo ids, so any of them proves the subscription works
 			c.alarmPushed.Store(true)
+			// a yolo push names no lens
+			if lens > 0 {
+				return
+			}
 			state, changed, err := alarms.Yolo(cmd, msg.XML, channel, dualLens)
 			switch {
 			case err != nil:
@@ -205,7 +211,7 @@ func (c *Client) ListenForAlarms(ctx context.Context, channel uint8, callback fu
 				if msg == nil {
 					continue
 				}
-				res, err := parseAlarm(msg.XML, channel, dualLens)
+				res, err := parseAlarm(msg.XML, channel, lens, dualLens)
 				// day/night changes share the alarm message id, so only a push
 				// carrying real events proves the camera reports alarms. Any
 				// channel counts: the subscription is host-wide.
@@ -304,11 +310,11 @@ type alarmParse struct {
 }
 
 func parseAlarmState(xmlText string, channel uint8, anyChannel bool) (AlarmState, bool, error) {
-	res, err := parseAlarm(xmlText, channel, anyChannel)
+	res, err := parseAlarm(xmlText, channel, 0, anyChannel)
 	return res.state, res.matched, err
 }
 
-func parseAlarm(xmlText string, channel uint8, anyChannel bool) (alarmParse, error) {
+func parseAlarm(xmlText string, channel, lens uint8, anyChannel bool) (alarmParse, error) {
 	if xmlText == "" {
 		return alarmParse{}, nil
 	}
@@ -325,6 +331,10 @@ func parseAlarm(xmlText string, channel uint8, anyChannel bool) (alarmParse, err
 			res.hasEvent = true
 			res.channels = appendNew(res.channels, ev.ChannelID)
 			if !anyChannel && ev.ChannelID != channel {
+				continue
+			}
+			// the channel's own camera reports both lenses, a second-lens camera only its own
+			if lens > 0 && (ev.SubChannel == nil || *ev.SubChannel != lens) {
 				continue
 			}
 			res.matched = true
