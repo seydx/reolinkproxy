@@ -19,6 +19,8 @@ type ChannelCapabilities struct {
 	Pan  bool
 	Tilt bool
 	Zoom bool
+	// Diagonal is false when the camera takes LeftUp and the like without moving.
+	Diagonal bool
 	// Battery is true for battery-powered cameras.
 	Battery bool
 	// Doorbell is true when the channel is a video doorbell.
@@ -89,6 +91,7 @@ type xmlSupportItem struct {
 	ChnID           int              `xml:"chnID"`
 	ChannelType     string           `xml:"channelType"`
 	PTZType         int              `xml:"ptzType"`
+	PTZControl      int              `xml:"ptzControl"`
 	Battery         int              `xml:"battery"`
 	DoorbellVersion int              `xml:"doorbellVersion"`
 	AudioVersion    int              `xml:"audioVersion"`
@@ -161,6 +164,8 @@ func decodeChannelCapabilities(item xmlSupportItem, deviceTalk bool) ChannelCapa
 	switch item.PTZType {
 	case 2, 3, 5, 6, 7:
 		caps.Pan = true
+		// ptzControl bit 1 → one axis at a time.
+		caps.Diagonal = (item.PTZControl>>1)&1 == 0
 	}
 	switch item.PTZType {
 	case 2, 3, 5, 6:

@@ -46,6 +46,18 @@ func TestDecodeChannelCapabilitiesChimeAndTamper(t *testing.T) {
 	}
 }
 
+func TestDecodeChannelCapabilitiesDiagonal(t *testing.T) {
+	t.Parallel()
+
+	// 47 is what an E1 Outdoor PoE reports
+	if decodeChannelCapabilities(xmlSupportItem{PTZType: 5, PTZControl: 47}, false).Diagonal {
+		t.Fatal("ptzControl bit 1 must rule out diagonal moves")
+	}
+	if !decodeChannelCapabilities(xmlSupportItem{PTZType: 5}, false).Diagonal {
+		t.Fatal("a camera without the bit must keep its diagonal moves")
+	}
+}
+
 func TestSupportReadsTheLensesOfARecorderChannel(t *testing.T) {
 	t.Parallel()
 
