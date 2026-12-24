@@ -2,12 +2,15 @@
 package media
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/pion/rtp"
 )
+
+var annexBStartCode = []byte{0, 0, 1}
 
 // ParseAACAccessUnits unmarshals ADTS packets from the raw payload.
 func ParseAACAccessUnits(data []byte) ([][]byte, *mpeg4audio.AudioSpecificConfig, error) {
@@ -37,51 +40,36 @@ func ParseAACAccessUnits(data []byte) ([][]byte, *mpeg4audio.AudioSpecificConfig
 	return aus, cfg, nil
 }
 
-// SplitAnnexB extracts NAL units from an Annex-B byte stream.
+// SplitAnnexB extracts NAL units from an Annex-B byte stream. The units point
+// into buf, so buf must not be reused while they are in use.
 func SplitAnnexB(buf []byte) [][]byte {
 	var out [][]byte
-	var start int
-	var found bool
+	start := -1
 
-	for i := 0; i < len(buf)-3; i++ {
-		prefixLen := startCodeLen(buf[i:])
-		if prefixLen == 0 {
-			continue
+	for pos := 0; ; {
+		i := bytes.Index(buf[pos:], annexBStartCode)
+		if i < 0 {
+			break
 		}
-
-		if found && i > start {
-			out = append(out, cloneBytes(buf[start:i]))
+		code := pos + i
+		next := code + len(annexBStartCode)
+		if code > pos && buf[code-1] == 0 {
+			code--
 		}
-		start = i + prefixLen
-		found = true
-		i += prefixLen - 1
-	}
-
-	if found && start < len(buf) {
-		out = append(out, cloneBytes(buf[start:]))
-	}
-
-	if len(out) == 0 && len(buf) > 0 {
-		out = append(out, cloneBytes(buf))
-	}
-
-	trimmed := out[:0]
-	for _, nalu := range out {
-		if len(nalu) > 0 {
-			trimmed = append(trimmed, nalu)
+		if start >= 0 && code > start {
+			out = append(out, buf[start:code:code])
 		}
+		start = next
+		pos = next
 	}
-	return trimmed
-}
 
-func startCodeLen(buf []byte) int {
-	if len(buf) >= 4 && buf[0] == 0 && buf[1] == 0 && buf[2] == 0 && buf[3] == 1 {
-		return 4
+	if start < 0 {
+		start = 0
 	}
-	if len(buf) >= 3 && buf[0] == 0 && buf[1] == 0 && buf[2] == 1 {
-		return 3
+	if start < len(buf) {
+		out = append(out, buf[start:])
 	}
-	return 0
+	return out
 }
 
 // FilterH265DecodableNALs drops HEVC NAL units that common RTP/FFmpeg stacks reject:

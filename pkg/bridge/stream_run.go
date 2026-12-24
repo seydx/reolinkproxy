@@ -188,7 +188,7 @@ func (b *Bridge) runStream(
 					meta.setVideoCodec(packet.Codec)
 					switch packet.Codec {
 					case "H265":
-						h265Format := &format.H265{PayloadTyp: 96}
+						h265Format := &format.H265{PayloadTyp: videoPayloadType}
 						videoFormat = h265Format
 						enc, err := h265Format.CreateEncoder()
 						if err != nil {
@@ -198,7 +198,7 @@ func (b *Bridge) runStream(
 						}
 						videoEncoder = enc
 					default:
-						h264Format := &format.H264{PayloadTyp: 96, PacketizationMode: 1}
+						h264Format := &format.H264{PayloadTyp: videoPayloadType, PacketizationMode: 1}
 						videoFormat = h264Format
 						enc, err := h264Format.CreateEncoder()
 						if err != nil {

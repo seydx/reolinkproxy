@@ -96,6 +96,7 @@ func (b *Bridge) Start() error {
 		UDPRTCPAddress:           b.opts.RTCPAddress,
 		DisableRTCPSenderReports: !b.opts.EnableRTCPSenderReports,
 		WriteQueueSize:           4096,
+		Listen:                   listenBatched,
 	}
 	b.handler.server = server
 

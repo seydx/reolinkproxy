@@ -2,6 +2,7 @@
 package baichuan
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -67,6 +68,10 @@ type Client struct {
 	alarmPushed atomic.Bool
 
 	channelInfoXML atomic.Pointer[string]
+
+	// owned by the read loop
+	reader        *bufio.Reader
+	lastExtension parsedExtension
 }
 
 func (c *Client) warnf(format string, args ...any) {

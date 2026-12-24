@@ -1,7 +1,10 @@
 package baichuan
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -46,8 +49,12 @@ func (s *closeState) get() error {
 }
 
 func (c *Client) readMessage() (*Message, error) {
+	if c.reader == nil {
+		c.reader = bufio.NewReader(c.transport)
+	}
+
 	headerBuf := make([]byte, 20)
-	if _, err := io.ReadFull(c.transport, headerBuf); err != nil {
+	if _, err := io.ReadFull(c.reader, headerBuf); err != nil {
 		return nil, err
 	}
 
@@ -67,7 +74,7 @@ func (c *Client) readMessage() (*Message, error) {
 
 	if header.HasPayloadOffset() {
 		offsetBuf := make([]byte, 4)
-		if _, err := io.ReadFull(c.transport, offsetBuf); err != nil {
+		if _, err := io.ReadFull(c.reader, offsetBuf); err != nil {
 			return nil, err
 		}
 		header.PayloadOffset = binary.LittleEndian.Uint32(offsetBuf)
@@ -78,7 +85,7 @@ func (c *Client) readMessage() (*Message, error) {
 	}
 
 	body := make([]byte, header.BodyLen)
-	if _, err := io.ReadFull(c.transport, body); err != nil {
+	if err := c.readBody(body); err != nil {
 		return nil, err
 	}
 
@@ -99,17 +106,13 @@ func (c *Client) readMessage() (*Message, error) {
 	extEncrypted := body[:extLen]
 	payloadEncrypted := body[extLen:]
 
-	var extension []byte
-	prePayloadXML := ""
+	var ext parsedExtension
 	if len(extEncrypted) > 0 {
-		extension = decryptXMLAuto(header.ChannelID, extEncrypted, mode, aesKey, hasAESKey)
-		prePayloadXML = trimXML(extension)
+		ext = c.parseExtensionOnce(decryptXMLAuto(header.ChannelID, extEncrypted, mode, aesKey, hasAESKey))
 	}
 
-	extensionMeta, _ := parseExtension(extension)
-
 	binaryPayload := false
-	if extensionMeta != nil && extensionMeta.BinaryData != nil && *extensionMeta.BinaryData == 1 {
+	if ext.meta != nil && ext.meta.BinaryData != nil && *ext.meta.BinaryData == 1 {
 		c.markBinaryMsgNum(header.MsgNum)
 		binaryPayload = true
 	} else {
@@ -120,18 +123,11 @@ func (c *Client) readMessage() (*Message, error) {
 	var xmlText string
 	if len(payloadEncrypted) > 0 {
 		if binaryPayload {
-			payload = append([]byte(nil), payloadEncrypted...)
-			encryptLen := 0
-			if extensionMeta != nil && extensionMeta.EncryptLen != nil {
-				encryptLen = *extensionMeta.EncryptLen
-			} else if v, ok := parseEncryptLen(prePayloadXML); ok {
-				encryptLen = v
+			payload = payloadEncrypted
+			if ext.encryptLen > 0 && hasAESKey && ext.encryptLen <= len(payload) {
+				copy(payload, aesCFB(payload[:ext.encryptLen], aesKey, false))
 			}
-			if encryptLen > 0 && hasAESKey && encryptLen <= len(payloadEncrypted) {
-				decryptedPrefix := aesCFB(payloadEncrypted[:encryptLen], aesKey, false)
-				payload = append(append([]byte(nil), decryptedPrefix...), payloadEncrypted[encryptLen:]...)
-			}
-			xmlText = prePayloadXML
+			xmlText = ext.text
 		} else {
 			payload = decryptXMLAuto(header.ChannelID, payloadEncrypted, mode, aesKey, hasAESKey)
 			xmlText = trimXML(payload)
@@ -140,12 +136,71 @@ func (c *Client) readMessage() (*Message, error) {
 
 	return &Message{
 		Header:        header,
-		Extension:     extension,
+		Extension:     ext.raw,
 		Payload:       payload,
 		XML:           xmlText,
 		Binary:        binaryPayload,
-		ExtensionMeta: extensionMeta,
+		ExtensionMeta: ext.meta,
 	}, nil
+}
+
+// readBody lets the kernel wait for the whole body where it can. Without that
+// every TCP segment of a video message wakes the process up on its own.
+func (c *Client) readBody(body []byte) error {
+	n, err := io.ReadFull(c.reader, body[:min(len(body), c.reader.Buffered())])
+	if err != nil {
+		return err
+	}
+	body = body[n:]
+
+	waiting := false
+	for len(body) > 0 {
+		n, err := c.transport.Read(body)
+		body = body[n:]
+		if len(body) == 0 {
+			break
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		}
+		// once raised it has to follow the rest down, or the last bytes never wake us
+		if waiting || len(body) >= minReceiveWait {
+			waiting = setReceiveWait(c.transport, min(len(body), maxReceiveWait))
+		}
+	}
+	if waiting {
+		setReceiveWait(c.transport, 1)
+	}
+	return nil
+}
+
+// parsedExtension is the XML in front of a payload with everything read from it.
+type parsedExtension struct {
+	raw        []byte
+	text       string
+	meta       *Extension
+	encryptLen int
+}
+
+// parseExtensionOnce reuses the last result, a camera repeats the same
+// extension in front of every video message.
+func (c *Client) parseExtensionOnce(raw []byte) parsedExtension {
+	if bytes.Equal(raw, c.lastExtension.raw) {
+		return c.lastExtension
+	}
+
+	ext := parsedExtension{raw: raw, text: trimXML(raw)}
+	ext.meta, _ = parseExtension(raw)
+	if ext.meta != nil && ext.meta.EncryptLen != nil {
+		ext.encryptLen = *ext.meta.EncryptLen
+	} else if v, ok := parseEncryptLen(ext.text); ok {
+		ext.encryptLen = v
+	}
+	c.lastExtension = ext
+	return ext
 }
 
 // binaryMsgNumTTL bounds how long a message number stays flagged as binary
